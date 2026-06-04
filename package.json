@@ -9,6 +9,7 @@
     "base64-js": "^1.5.1",
     "base64id": "^2.0.0",
     "bcrypt": "^6.0.0",
+    "better-sqlite3": "^12.10.0",
     "bindings": "^1.5.0",
     "bl": "^4.1.0",
     "body-parser": "^2.2.2",
@@ -126,7 +127,6 @@
     "socket.io": "^4.8.3",
     "socket.io-adapter": "^2.5.7",
     "socket.io-parser": "^4.2.6",
-    "sqlite3": "^6.0.1",
     "statuses": "^2.0.2",
     "string_decoder": "^1.3.0",
     "strip-json-comments": "^2.0.1",
@@ -147,9 +147,8 @@
     "ws": "^8.20.1",
     "yallist": "^5.0.0"
   },
-  "devDependencies": {},
   "scripts": {
-  "start": "node server_chat.js"
+    "start": "node server_chat.js"
   },
   "keywords": [],
   "author": "",

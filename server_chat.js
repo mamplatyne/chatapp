@@ -1,4 +1,3 @@
-const PORT = process.env.PORT || 3000;
 const express = require("express");
 const bcrypt = require("bcrypt");
 const db = require("./database/database");
@@ -9,20 +8,27 @@ const app = express();
 app.use(express.json());
 app.use(express.static("public"));
 
-const sessions = {};
-
-// HTTP server + Socket.IO
 const server = http.createServer(app);
-const io = new Server(server);
+
+const io = new Server(server, {
+    cors: {
+        origin: "*"
+    }
+});
+
+// =======================
+// PROSTE SESJE (TOKENY)
+// =======================
+const sessions = {};
 
 // =======================
 // SOCKET.IO
 // =======================
 io.on("connection", (socket) => {
-    console.log("Nowy użytkownik połączony:", socket.id);
+    console.log("Nowy użytkownik:", socket.id);
 
     socket.on("disconnect", () => {
-        console.log("Użytkownik rozłączony:", socket.id);
+        console.log("Rozłączono:", socket.id);
     });
 });
 
@@ -40,66 +46,58 @@ app.post("/register", async (req, res) => {
     const { username, password } = req.body;
 
     try {
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const hash = await bcrypt.hash(password, 10);
 
-        db.run(
-            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-            [username, hashedPassword],
-            function (err) {
-                if (err) {
-                    return res.status(400).json({ error: err.message });
-                }
+        db.prepare(
+            "INSERT INTO users (username, password_hash) VALUES (?, ?)"
+        ).run(username, hash);
 
-                res.json({
-                    message: "Użytkownik utworzony",
-                    id: this.lastID
-                });
-            }
-        );
+        res.json({ message: "Utworzono użytkownika" });
 
     } catch (err) {
-        res.status(500).json({ error: "Błąd serwera" });
+        res.status(400).json({ error: err.message });
     }
 });
 
 // =======================
 // LOGIN
 // =======================
-app.post("/login", (req, res) => {
+app.post("/login", async (req, res) => {
     const { username, password } = req.body;
 
-    db.get(
-        "SELECT * FROM users WHERE username = ?",
-        [username],
-        async (err, user) => {
+    const user = db.prepare(
+        "SELECT * FROM users WHERE username = ?"
+    ).get(username);
 
-            if (err) return res.status(500).json({ error: err.message });
-            if (!user) return res.status(400).json({ error: "Brak usera" });
+    if (!user) {
+        return res.status(400).json({ error: "Nie ma takiego usera" });
+    }
 
-            const ok = await bcrypt.compare(password, user.password_hash);
-            if (!ok) return res.status(400).json({ error: "Złe hasło" });
+    const ok = await bcrypt.compare(password, user.password_hash);
 
-            const token = Math.random().toString(36).substring(2);
+    if (!ok) {
+        return res.status(400).json({ error: "Złe hasło" });
+    }
 
-            sessions[token] = {
-                userId: user.id,
-                username: user.username
-            };
+    const token = Math.random().toString(36).substring(2);
 
-            res.json({
-                token,
-                username: user.username
-            });
-        }
-    );
+    sessions[token] = {
+        userId: user.id,
+        username: user.username
+    };
+
+    res.json({
+        token,
+        username: user.username
+    });
 });
 
 // =======================
-// GET MESSAGES (HISTORIA)
+// GET MESSAGES
 // =======================
 app.get("/messages", (req, res) => {
-    db.all(
-        `
+
+    const rows = db.prepare(`
         SELECT messages.id,
                messages.content,
                messages.created_at,
@@ -107,52 +105,43 @@ app.get("/messages", (req, res) => {
         FROM messages
         JOIN users ON users.id = messages.sender_id
         ORDER BY messages.id ASC
-        `,
-        [],
-        (err, rows) => {
-            if (err) {
-                return res.status(500).json({ error: err.message });
-            }
+    `).all();
 
-            res.json(rows);
-        }
-    );
+    res.json(rows);
 });
 
 // =======================
-// POST MESSAGE (CZAT)
+// SEND MESSAGE
 // =======================
 app.post("/messages", (req, res) => {
     const { token, content } = req.body;
 
     const session = sessions[token];
+
     if (!session) {
-        return res.status(401).json({ error: "Brak logowania" });
+        return res.status(401).json({ error: "Brak autoryzacji" });
     }
 
-    db.run(
-        "INSERT INTO messages (sender_id, content) VALUES (?, ?)",
-        [session.userId, content],
-        function (err) {
-            if (err) return res.status(500).json({ error: err.message });
+    db.prepare(
+        "INSERT INTO messages (sender_id, content) VALUES (?, ?)"
+    ).run(session.userId, content);
 
-            const message = {
-                id: this.lastID,
-                sender_name: session.username,
-                content,
-                created_at: new Date().toISOString()
-            };
+    const message = {
+        sender_name: session.username,
+        content,
+        created_at: new Date().toISOString()
+    };
 
-            io.emit("message", message);
+    io.emit("message", message);
 
-            res.json(message);
-        }
-    );
+    res.json(message);
 });
 
 // =======================
-// START SERVER
+// START SERVER (RENDER FIX)
 // =======================
+const PORT = process.env.PORT || 3000;
+
 server.listen(PORT, () => {
-    console.log("Serwer działa na " + PORT);
+    console.log("Serwer działa na porcie " + PORT);
 });
